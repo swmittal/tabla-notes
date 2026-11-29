@@ -1,7 +1,7 @@
 // Offline shell: the app's own files are cached so it opens without signal.
 // Notes themselves live in the device database (IndexedDB), not here. GitHub calls are never cached.
-const CACHE = "tabla-notes-v1";
-const SHELL = ["./", "index.html", "app.js", "store.js", "github.js", "notes-format.js", "manifest.webmanifest", "icon.svg", "icon-180.png"];
+const CACHE = "tabla-notes-v2";
+const SHELL = ["./", "index.html", "app.js", "store.js", "github.js", "notes-format.js", "suggest.js", "manifest.webmanifest", "icon.svg", "icon-180.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))); self.clients.claim(); });
 self.addEventListener("fetch", e => {

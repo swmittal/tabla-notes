@@ -1,6 +1,7 @@
 import { GitHub } from "./github.js";
 import { Store } from "./store.js";
 import { parseNote, titleOf, FOLDER } from "./notes-format.js";
+import { buildModel, suggest } from "./suggest.js";
 
 const TYPES = ["kayeda", "rela", "tukada", "peshkar", "chakradar", "gat", "gat-rela", "other"];
 const TYPE_LABEL = { kayeda: "Kayeda", rela: "Rela", tukada: "Tukada", peshkar: "Peshkar / Uthan", chakradar: "Chakradar", gat: "Gat", "gat-rela": "Gat-rela", other: "Other" };
@@ -219,6 +220,53 @@ function renderRaw(path) {
   if (r) r.onclick = () => { const p = store.restoreFromTrash(path); toast("Restored"); go(`#/c/${enc(p)}`); };
 }
 
+// ---------------- bol suggestions (bar above the keyboard) ----------------
+let sugModel = null, sugKey = "";
+function model() {
+  const key = (store.state?.head || "") + ":" + Object.keys(store.files).length;
+  if (!sugModel || key !== sugKey) { sugModel = buildModel(store.compositions()); sugKey = key; }
+  return sugModel;
+}
+function sugBar() {
+  let bar = document.getElementById("sugbar");
+  if (!bar) {
+    bar = document.createElement("div"); bar.id = "sugbar"; bar.className = "sugbar"; bar.hidden = true;
+    bar.addEventListener("pointerdown", e => e.preventDefault());       // keep the keyboard up
+    bar.addEventListener("mousedown", e => e.preventDefault());
+    document.body.appendChild(bar);
+    const place = () => { const v = window.visualViewport; bar.style.bottom = v ? Math.max(0, window.innerHeight - v.height - v.offsetTop) + "px" : "0px"; };
+    window.visualViewport?.addEventListener("resize", place); window.visualViewport?.addEventListener("scroll", place);
+    bar.place = place;
+  }
+  return bar;
+}
+function updateSuggest(ta) {
+  const bar = sugBar();
+  if (!ed || document.activeElement !== ta || ta.selectionStart !== ta.selectionEnd) { bar.hidden = true; return; }
+  const pos = ta.selectionStart, v = ta.value;
+  const lineStart = v.lastIndexOf("\n", pos - 1) + 1, lineEnd = (v.indexOf("\n", pos) + 1 || v.length + 1) - 1;
+  const i = +ta.dataset.part;
+  const own = ed.c.parts.map((p, j) => j === i ? v.slice(0, lineStart) + v.slice(lineEnd) : p.text).join("\n");
+  const list = suggest(model(), { before: v.slice(lineStart, pos), own, cat: ed.c.type });
+  bar.replaceChildren(...list.map(sg => {
+    const b = document.createElement("button");
+    b.className = sg.phrase ? "phrase" : ""; b.textContent = sg.label;
+    b.onclick = () => {
+      const at = ta.selectionStart, ins = v[at] === " " ? sg.insert.trimEnd() : sg.insert;
+      ta.setRangeText(ins, at - sg.replace, at, "end");
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    return b;
+  }));
+  bar.hidden = !list.length; bar.place();
+}
+function wireSuggest(ta) {
+  const up = () => updateSuggest(ta);
+  ta.addEventListener("focus", up); ta.addEventListener("input", up);
+  ta.addEventListener("keyup", up); ta.addEventListener("click", up);
+  ta.addEventListener("blur", () => setTimeout(() => { if (!document.activeElement?.dataset?.part) sugBar().hidden = true; }, 50));
+}
+
 // ---------------- editor ----------------
 let ed = null;     // {path, c, siblings, listKey}
 
@@ -333,6 +381,7 @@ function drawEditor(focusKey) {
     });
   });
   $app.querySelectorAll("[data-part]").forEach(el => el.addEventListener("input", () => { c.parts[+el.dataset.part].text = el.value; save(); }));
+  $app.querySelectorAll("[data-part]").forEach(wireSuggest);
   $app.querySelectorAll("[data-kind]").forEach(el => el.addEventListener("change", () => { c.parts[+el.dataset.kind].kind = el.value; save(); drawEditor(); }));
   $app.querySelectorAll("[data-add]").forEach(b => b.onclick = () => {
     const kind = b.dataset.add, part = { kind, text: "" };
